@@ -1,5 +1,6 @@
+import inspect
 import os
-from typing import Optional, Tuple
+from typing import Dict, List, Optional
 from threading import Lock
 
 import gradio as gr
@@ -24,7 +25,7 @@ class ChatWrapper:
         self.lock = Lock()
 
     def __call__(
-        self, api_key: str, inp: str, history: Optional[Tuple[str, str]], chain
+        self, api_key: str, inp: str, history: Optional[List[Dict[str, str]]], chain
     ):
         """Execute the chat functionality."""
         self.lock.acquire()
@@ -32,14 +33,17 @@ class ChatWrapper:
             history = history or []
             # If chain is None, that is because no API key was provided.
             if chain is None:
-                history.append((inp, "Please paste your OpenAI key to use"))
+                history.append({"role": "user", "content": inp})
+                history.append(
+                    {"role": "assistant", "content": "Please paste your OpenAI key to use"})
                 return history, history
             # Set OpenAI key
             import openai
             openai.api_key = api_key
             # Run chain and append input.
             output = chain({"question": inp})["answer"]
-            history.append((inp, output))
+            history.append({"role": "user", "content": inp})
+            history.append({"role": "assistant", "content": output})
         except Exception as e:
             raise e
         finally:
@@ -63,7 +67,11 @@ with block:
             type="password",
         )
 
-    chatbot = gr.Chatbot()
+    # Gradio 4 and 5 need type="messages"; Gradio 6 removed the argument.
+    chatbot_kwargs = {}
+    if "type" in inspect.signature(gr.Chatbot).parameters:
+        chatbot_kwargs["type"] = "messages"
+    chatbot = gr.Chatbot(**chatbot_kwargs)
 
     with gr.Row():
         message = gr.Textbox(
@@ -71,8 +79,7 @@ with block:
             placeholder="Ask questions about the most recent state of the union",
             lines=1,
         )
-        submit = gr.Button(value="Send", variant="secondary").style(
-            full_width=False)
+        submit = gr.Button(value="Send", variant="secondary", scale=0)
 
     gr.Examples(
         examples=[
